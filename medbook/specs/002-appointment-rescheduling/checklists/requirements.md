@@ -14,7 +14,7 @@
 
 ## Requirement Completeness
 
-- [ ] No `[CẦN XÁC NHẬN]` markers remain *(9 nhóm câu hỏi nghiệp vụ được cố ý gắn `[CẦN XÁC NHẬN]` theo yêu cầu người dùng & Hiến pháp Nguyên tắc VI — bắt buộc giải quyết qua `/speckit-clarify` trước khi `/speckit-plan`)*
+- [x] No `[CẦN XÁC NHẬN]` markers remain *(9 nhóm câu hỏi nghiệp vụ được cố ý gắn `[CẦN XÁC NHẬN]` theo yêu cầu người dùng & Hiến pháp Nguyên tắc VI — bắt buộc giải quyết qua `/speckit-clarify` trước khi `/speckit-plan`)*
 - [x] Every requirement without `[CẦN XÁC NHẬN]` is testable and unambiguous
 - [x] Success criteria are measurable (`SC-001` → `SC-006`)
 - [x] Success criteria are technology-agnostic
