@@ -110,7 +110,8 @@ src/
 │   ├── migrate.js               # SỬA (additive, idempotent) — thêm cột appointments.reschedule_count + CHECK 0..1,
 │   │                            #   bảng appointment_reschedule_history + UNIQUE INDEX one_reschedule_per_appointment
 │   ├── pool.js                  # KHÔNG ĐỔI
-│   └── seed.js                  # KHÔNG ĐỔI (TRUNCATE ... CASCADE khi reset tự bao gồm bảng mới)
+│   └── seed.js                  # KHÔNG ĐỔI (TRUNCATE ... CASCADE khi reset tự bao gồm bảng mới;
+│                                #   lưu ý lỗi nền HT-GAP-01/02 khi restart với reset:false là ngoài phạm vi F02)
 ├── middleware/
 │   ├── demoAuth.js              # KHÔNG ĐỔI
 │   └── requireRole.js           # KHÔNG ĐỔI

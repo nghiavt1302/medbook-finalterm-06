@@ -18,6 +18,8 @@ docker compose up --build
 - `X-Demo-User-Id: 4` — Bệnh nhân **Lê Quang Huy** (`huy@medbook.local`, `patientId = 3`)
 - `X-Demo-User-Id: 2` — Nhân viên **Điều phối viên Mai** (`mai.staff@medbook.local`, vai trò `staff`)
 
+> **Lưu ý lỗi nền `src/db/seed.js` (`HT-GAP-01`/`02`, ngoài phạm vi F02)**: `RS-FR-016` áp dụng cho migration/seed mới của F02 (`src/db/migrate.js`). File `src/db/seed.js` cũ vẫn giữ nguyên; nếu khởi động lại server với `reset: false` sau khi đã đổi lịch seed `id = 1` hoặc `2`, `seed.js` có thể ghi đè `appointments(1, 2)` gây xung đột `23505`.
+
 > **Quy tắc bắt buộc khi chạy bộ kiểm thử tự động (`AGENTS.md` Quy tắc 4 & `HT-GAP-14`)**:  
 > Luôn trỏ `DATABASE_URL` sang cơ sở dữ liệu kiểm thử `medbook_test` để không xóa dữ liệu của cơ sở dữ liệu `medbook` đang chạy:
 > ```bash
@@ -103,6 +105,7 @@ Trên một lịch hẹn hợp lệ chưa từng đổi (`rescheduleCount = 0`),
 - **Khung giờ đích ở quá khứ (`RS-AC-2.4`)**: `newSlotId` có `ngày + giờ bắt đầu <= hiện tại` theo `UTC+7` ⇒ `409 Không thể đổi sang khung giờ đã qua`.
 - **Khác chuyên khoa (`RS-AC-2.6`)**: lịch hẹn đang ở Tim mạch nhưng `newSlotId` thuộc Da liễu ⇒ `409 Chỉ được đổi sang khung giờ trong cùng chuyên khoa`.
 - **Chồng khoảng giờ (`RS-AC-2.5`)**: bệnh nhân đang có một lịch hẹn hoạt động khác cùng ngày có khoảng giờ giao với `newSlotId` ⇒ `409 Khung giờ mới trùng thời gian với lịch hẹn khác`.
+- **Khung giờ đích đang giữ đề xuất danh sách chờ (`RS-AC-3.3`)**: `newSlotId` có `status = 'available'` nhưng đang có `appointment_offers` ở trạng thái `pending` ⇒ `409 Khung giờ đang được giữ cho danh sách chờ`, giữ nguyên đề xuất `pending` và không đổi lịch.
 - **Đầu vào không hợp lệ (`RS-AC-1.8`)**: thiếu `newSlotId`, gửi `newSlotId: "abc"`, hoặc gửi `type: "vip"` ⇒ `400` kèm thông báo tiếng Việt ngắn gọn, không đổi âm thầm `type`, không lộ lỗi PostgreSQL.
 
 ---

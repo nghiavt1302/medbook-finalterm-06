@@ -82,6 +82,7 @@ Giao dịch đổi lịch là giao dịch đầu tiên trong MedBook **cập nh�
      d.specialization_id AS "specializationId",
      to_char(s.date, 'YYYY-MM-DD') AS date,
      to_char(s.start_time, 'HH24:MI') AS "startTime",
+     to_char(s.start_time, 'HH24:MI:SS') AS "startTimeExact",
      to_char(s.end_time, 'HH24:MI') AS "endTime"
    FROM slots s
    JOIN doctors d ON d.id = s.doctor_id
@@ -94,7 +95,8 @@ Giao dịch đổi lịch là giao dịch đầu tiên trong MedBook **cập nh�
 - **Với 2 yêu cầu đổi cùng 1 lịch hẹn (`RS-AC-2.2`)**: Cả hai xếp hàng ngay tại Bước khóa 1 (`appointments(id) FOR UPDATE`). Giao dịch thứ hai chưa kịp khóa bất kỳ slot nào; khi giao dịch thứ nhất `COMMIT` (`reschedule_count = 1`), PostgreSQL `READ COMMITTED` nạp lại bản ghi `appointments` mới nhất cho giao dịch thứ hai, thấy `reschedule_count === 1` và từ chối ngay với `409` mà không giữ khóa thừa trên slot đích.
 - **Với `cancelAppointment` trên cùng lịch hẹn**: Cả `cancelAppointment` lẫn `rescheduleAppointment` đều tuân thủ thứ tự phân cấp `appointments(id)` → `slots(...)` ⇒ không bao giờ tạo chu trình chờ khóa.
 - **Với 2 giao dịch đổi lịch chạm cùng cặp slot `{A, B}` theo chiều ngược nhau**: Sau khi khóa hai dòng `appointments` rời nhau (`appt1 ≠ appt2`), cả hai đều yêu cầu khóa `min(A, B)` trước rồi mới tới `max(A, B)` (trong PostgreSQL executor, nút `LockRows` nằm phía trên nút `Sort`, nên các tuple được khóa tuần tự đúng theo `ORDER BY s.id ASC`) ⇒ triệt tiêu hoàn toàn chu trình AB–BA.
-- **Với 2 giao dịch tranh cùng 1 slot đích `B` (`reschedule(A→B)` vs `reschedule(C→B)` / `bookAppointment(B)` / `acceptOffer(B)`, `RS-AC-1.6` & `RS-AC-3.3`)**: Vì `A ≠ C` (mỗi lịch hoạt động giữ một slot riêng nhờ `one_active_appointment_per_slot`), tài nguyên khóa chung duy nhất trên bảng `slots` giữa hai giao dịch chỉ là `slot B` (1 tài nguyên chung không thể tạo chu trình chờ 2 chiều). Giao dịch đến sau chờ `slot B`, khi mở khóa sẽ thấy `B.status === 'booked'` và trả `409 Khung giờ không còn trống`, hoàn tác sạch sẽ mà không giải phóng nhầm slot cũ `A`/`C`.
+- **Với 2 giao dịch tranh cùng 1 slot đích `B` (`reschedule(A→B)` vs `reschedule(C→B)` / `bookAppointment(B)` / `triggerForSlot(B)`, `RS-AC-1.6` & `RS-AC-3.3`)**: Vì `A ≠ C` (mỗi lịch hoạt động giữ một slot riêng nhờ `one_active_appointment_per_slot`), tài nguyên khóa chung duy nhất trên bảng `slots` giữa hai giao dịch chỉ là `slot B` (1 tài nguyên chung không thể tạo chu trình chờ 2 chiều). Giao dịch đến sau chờ `slot B`, khi mở khóa sẽ thấy `B.status === 'booked'` (hoặc tồn tại `appointment_offers` `pending` trên `B`, theo quyết định `Human` 2026-12-28) và trả `409`, hoàn tác sạch sẽ mà không giải phóng nhầm slot cũ `A`/`C`.
+- **Ghi chú quyết định `Human` (2026-12-28)**: Không bổ sung advisory lock cấp bệnh nhân (`pg_advisory_xact_lock`) vì giả định vận hành 1 người dùng chỉ gửi 1 yêu cầu appointment tại một thời điểm.
 - **Vì sao dùng `FOR UPDATE OF s` thay vì `FOR UPDATE` trần**: Khi `JOIN doctors d`, nếu viết `FOR UPDATE` không chỉ định bảng, PostgreSQL sẽ khóa luôn cả dòng `doctors` tương ứng — làm tuần tự hóa oan các yêu cầu đặt/đổi lịch khác của cùng bác sĩ ở khung giờ khác. `FOR UPDATE OF s` chỉ khóa đúng 2 dòng trong bảng `slots`, giảm tranh chấp khóa ở mức tối thiểu.
 
 ### Quyết định (Điểm 2)
@@ -130,7 +132,7 @@ Theo `HT-GAP-23` (`context/boi-canh-chung/08-khoang-trong.md`) và `RS-BR-08` (`
    - Hằng số múi giờ chuẩn: `CLINIC_TZ = "Asia/Ho_Chi_Minh"`, `CLINIC_OFFSET = "+07:00"`.
    - Nguồn thời gian mặc định: `now()` trả `new Date()` (hoặc giá trị từ provider đã inject trong test qua `setNow(fnOrDate)` và khôi phục bằng `reset()`).
    - Hàm quy đổi tường minh:
-     - `slotStartToInstant(dateStr, timeStr)`: chuyển `("YYYY-MM-DD", "HH:MM")` thành `Date` qua chuỗi ISO có offset cố định `` `${dateStr}T${timeStr}:00+07:00` `` — kết quả `getTime()` (epoch ms) không bao giờ phụ thuộc múi giờ của máy chạy Node.
+     - `slotStartToInstant(dateStr, timeStr)`: chuyển `("YYYY-MM-DD", "HH:MM")` hoặc `("YYYY-MM-DD", "HH:MM:SS")` (hỗ trợ cả phần lẻ giây nếu có) thành `Date` qua chuỗi ISO có offset cố định `` `${dateStr}T${normalizedTime}+07:00` `` (thêm `:00` chỉ khi thiếu giây) — giữ nguyên độ chính xác giây/mili-giây (`RS-BR-08`) và kết quả `getTime()` (epoch ms) không phụ thuộc múi giờ của máy chạy Node.
      - `clinicToday(nowDate = now())`: trả ngày `"YYYY-MM-DD"` theo `Asia/Ho_Chi_Minh` (cộng `+7h` vào epoch UTC rồi đọc `getUTCFullYear/Month/Date`), dùng để lọc khung giờ gợi ý từ ngày hôm nay theo đúng giờ Việt Nam kể cả trong khoảng `00:00–07:00` sáng.
    - **Hai cơ chế inject bổ trợ nhau**:
      - *Injection tường minh qua tham số service*: `rescheduleService.rescheduleAppointment({ ..., now = clock.now() })`, `rescheduleService.listRescheduleOptions({ ..., now = clock.now() })` — giữ hàm service thuần khiết, dễ kiểm thử đơn vị.

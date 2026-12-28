@@ -99,7 +99,7 @@ stateDiagram-v2
 ### Trạng thái hai Khung giờ trong giao dịch đổi lịch (`slots.status`)
 
 - `old_slot`: `booked` → `available` (và sau khi `COMMIT`, tầng route kích hoạt `offerService.triggerForSlot(oldSlotId)` trong `try/catch`).
-- `new_slot`: `available` → `booked` (nếu trước đó `new_slot` đang có một `appointment_offers` ở trạng thái `pending`, việc đổi lịch vẫn hợp lệ chiếm `new_slot`; khi ứng viên Waitlist bấm đồng ý sau đó, `offerService.acceptOffer` sẽ phát hiện `new_slot.status !== 'available'` và chuyển đề xuất sang `superseded` — `RS-AC-3.3`).
+- `new_slot`: `available` → `booked` (**chỉ khi** không tồn tại bản ghi `appointment_offers` ở trạng thái `pending` cho `new_slot`; nếu đang có đề xuất `pending`, giao dịch đổi lịch bị từ chối với `409 Khung giờ đang được giữ cho danh sách chờ` và đề xuất `pending` của ứng viên Waitlist được giữ nguyên — quyết định `Human` 2026-12-28, `RS-AC-3.3`).
 
 ---
 
@@ -109,7 +109,7 @@ stateDiagram-v2
 | --- | --- | --- | --- | --- |
 | `RS-BR-01` | Quyền đổi lịch & sở hữu (`patient` chỉ lịch của mình ⇒ `403`; `staff` mọi lịch) | `rescheduleService.rescheduleAppointment` kiểm tra `user.role === 'patient' && appt.patient_id !== user.patientId` | FK `appointments.patient_id`, `performed_by_user_id` | Yêu cầu F02; `HT-BR-03`, `09`; `Human` (2026-12-27) |
 | `RS-BR-02` | Chặn lịch `cancelled`; cho phép `booked`/`confirmed`, sau đổi về `booked` | Kiểm tra `appt.status === 'cancelled'` ⇒ `409`; gán `status = 'booked'` khi cập nhật | `CHECK (old_status IN ('booked','confirmed'))`, `CHECK (new_status = 'booked')` | `HT-BR-09`; `HT-GAP-19`; `Human` (2026-12-27) |
-| `RS-BR-03` | Khung giờ đích tồn tại (`404`), khác slot cũ (`400`), đang `available` (`409`) | Kiểm tra sau khi khóa dòng cả 2 slot | `CHECK (old_slot_id <> new_slot_id)` + `UNIQUE INDEX one_active_appointment_per_slot` | Yêu cầu F02; `HT-BR-05`, `07`, `08` |
+| `RS-BR-03` | Khung giờ đích tồn tại (`404`), khác slot cũ (`400`), đang `available` (`409`), không có offer `pending` (`409`) | Kiểm tra sau khi khóa dòng cả 2 slot (gồm kiểm tra `appointment_offers.status = 'pending'`) | `CHECK (old_slot_id <> new_slot_id)` + `UNIQUE INDEX one_active_appointment_per_slot` + `one_pending_offer_per_slot` | Yêu cầu F02; `HT-BR-05`, `07`, `08`; `Human` (2026-12-28) |
 | `RS-BR-04` | Tối đa **1 lần đổi/lịch hẹn** (chung cho `patient` và `staff`) | Kiểm tra `appt.reschedule_count >= 1` ⇒ `409` trên dòng đã khóa `FOR UPDATE` | `CHECK (reschedule_count BETWEEN 0 AND 1)` + `UNIQUE INDEX one_reschedule_per_appointment` | Yêu cầu F02; `Human` (2026-12-27) |
 | `RS-BR-05` | Nguyên tử & chống deadlock đồng thời | Giao dịch `BEGIN…COMMIT`: khóa `appointments FOR UPDATE` → khóa 2 slot `ORDER BY s.id ASC FOR UPDATE OF s` | ACID Transaction + Row-level Locks + 2 Unique Indexes | Hiến pháp Nguyên tắc V; `HT-GAP-10` |
 | `RS-BR-06` | Chặn chồng khoảng giờ với lịch hoạt động khác của cùng bệnh nhân | Truy vấn kiểm tra `new.start_time < other.end_time AND new.end_time > other.start_time` cùng ngày, loại trừ `a.id <> appt.id` | Thực thi trong cùng transaction khi đã giữ khóa `appointments` của ca đang đổi | `HT-GAP-03`, `05`; `Human` (2026-12-27) |
@@ -130,16 +130,17 @@ stateDiagram-v2
 2. **`BEGIN`** trên dedicated client (`getClient()`).
 3. **Khóa lịch hẹn**: đọc `appointments` theo `appointmentId` với `FOR UPDATE`. Không có ⇒ `404`; `patient` không phải chủ sở hữu ⇒ `403`; `status === 'cancelled'` ⇒ `409`; `reschedule_count >= 1` ⇒ `409`; `newSlotId === slot_id` ⇒ `400`.
 4. **Khóa đồng thời 2 khung giờ**: đọc `slots s JOIN doctors d` với `WHERE s.id IN (oldSlotId, newSlotId) ORDER BY s.id ASC FOR UPDATE OF s`. Thiếu `newSlot` ⇒ `404`.
-5. **Kiểm tra thời gian & chuyên khoa theo `clock.now()` (`UTC+7`, so sánh chính xác đến giây/mili-giây)**:
+5. **Kiểm tra thời gian, chuyên khoa & đề xuất Waitlist theo `clock.now()` (`UTC+7`, đọc `HH24:MI:SS` để so sánh chính xác đến giây/mili-giây)**:
    - `oldSlotStart - now < 12 giờ` ⇒ `409` (`>= 12 giờ` được phép).
    - `newSlot.specializationId !== oldSlot.specializationId` ⇒ `409`.
    - `newSlotStart <= now` ⇒ `409` (`> now` được phép).
    - `newSlot.status !== 'available'` ⇒ `409` (*"Khung giờ không còn trống"*).
+   - Tồn tại `appointment_offers` có `slot_id = newSlotId AND status = 'pending'` ⇒ `409` (*"Khung giờ đang được giữ cho danh sách chờ"*).
 6. **Kiểm tra chồng khoảng giờ**: tìm lịch `booked`/`confirmed` khác (`a.id <> appointmentId`) của cùng `patient_id` trong cùng `newSlot.date` thỏa `newSlot.startTime < s.end_time AND newSlot.endTime > s.start_time`. Có ⇒ `409`.
 7. **Ghi nguyên tử**:
    - Giải phóng slot cũ: `slots(oldSlotId).status = 'available'`.
    - Chiếm slot mới: `slots(newSlotId).status = 'booked'`.
    - Cập nhật lịch hẹn: `slot_id = newSlotId`, `status = 'booked'`, `type = nextType`, `reschedule_count = reschedule_count + 1`.
    - Ghi lịch sử: `INSERT INTO appointment_reschedule_history (...)`.
-8. **`COMMIT`** và giải phóng client (`finally { client.release(); }`; nếu có lỗi bất kỳ ⇒ `ROLLBACK`, dịch `23505` sang `409` tiếng Việt).
+8. **`COMMIT`** và giải phóng client (`finally { client.release(); }`; nếu có lỗi bất kỳ ⇒ `ROLLBACK`, dịch `23505`/`23514` sang `409` tiếng Việt).
 9. **Sau commit (ở tầng Route)**: gọi `offerService.triggerForSlot(oldSlotId)` trong `try/catch` độc lập, rồi trả kết quả HTTP `200`.

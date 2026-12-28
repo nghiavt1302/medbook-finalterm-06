@@ -22,7 +22,7 @@
 
 ### Tham số đường dẫn & Body
 
-- Path param `:id`: số nguyên dương chặt chẽ (`1, 2, ...`) — mã lịch hẹn cần đổi. (Không cho phép chuỗi lai như `"1abc"`).
+- Path param `:id`: số nguyên dương `INT4` chặt chẽ (`1 <= n <= 2147483647`) — mã lịch hẹn cần đổi. (Không cho phép chuỗi lai như `"1abc"` hoặc số vượt biên `INT4`.)
 - JSON Body:
 
 ```json
@@ -105,6 +105,7 @@ Trả về đối tượng lịch hẹn đã cập nhật (giữ nguyên `id`, `
 | `409` | Khung giờ đích thuộc chuyên khoa khác với khung giờ hiện tại | `Chỉ được đổi sang khung giờ trong cùng chuyên khoa` | `RS-AC-2.6`, `RS-BR-07` |
 | `409` | Khung giờ đích có giờ bắt đầu `<= hiện tại` (`newSlotStart <= now`, tính đến giây/mili-giây theo `UTC+7`) | `Không thể đổi sang khung giờ đã qua` | `RS-AC-2.4`, `RS-BR-08` |
 | `409` | Khung giờ đích không còn ở trạng thái `available` (đã có lịch đặt hoặc bị nhân viên chặn giờ) | `Khung giờ không còn trống` | `RS-AC-1.2`, `RS-AC-1.6`, `RS-BR-03` |
+| `409` | Khung giờ đích đang có đề xuất danh sách chờ ở trạng thái `pending` | `Khung giờ đang được giữ cho danh sách chờ` | `RS-AC-3.3`, `RS-BR-03` |
 | `409` | Khung giờ đích chồng khoảng thời gian với lịch hoạt động khác của cùng bệnh nhân | `Khung giờ mới trùng thời gian với lịch hẹn khác` | `RS-AC-2.5`, `RS-BR-06` |
 | `500` | Lỗi hệ thống bất ngờ ngoài dự kiến | `Lỗi máy chủ, vui lòng thử lại sau` | `RS-BR-14` |
 
@@ -166,7 +167,7 @@ Xem lịch sử đổi lịch và thông tin số lượt đổi đã dùng/còn
 }
 ```
 
-*(Khi lịch hẹn chưa từng đổi, `rescheduleCount: 0`, `remainingReschedules: 1`, `items: []`.)*
+*(Khi lịch hẹn chưa từng đổi, `rescheduleCount: 0`, `remainingReschedules: 1`, `items: []`. Quy tắc ưu tiên và wording thống nhất của `ineligibleReason` dùng chung cho §2, §3 và §4: (1) `status === 'cancelled'` ⇒ `"Lịch hẹn đã bị hủy"`; (2) `reschedule_count >= 1` ⇒ `"Lịch hẹn đã hết lượt đổi"`; (3) `oldSlotStart - now < 12 giờ` theo `UTC+7` ⇒ `"Chỉ được đổi lịch trước giờ khám ít nhất 12 giờ"`; ngược lại `canReschedule: true`, `ineligibleReason: null`.)*
 
 ### Bảng mã lỗi
 
@@ -182,9 +183,11 @@ Xem lịch sử đổi lịch và thông tin số lượt đổi đã dùng/còn
 
 ## 3. `GET /api/appointments/:id/reschedule-options` — **patient** (chủ sở hữu) hoặc **staff**
 
-Trả về danh sách các khung giờ còn trống hợp lệ để gợi ý cho hộp thoại/panel đổi lịch trên giao diện (`RS-FR-013`, `RS-AC-4.5`): chỉ lấy các slot `status = 'available'`, thuộc **cùng chuyên khoa** với slot hiện tại của lịch hẹn `:id`, khác `slotId` hiện tại, có thời điểm bắt đầu **ở tương lai** theo múi giờ **`Asia/Ho_Chi_Minh` (UTC+7)**, và **không chồng khoảng thời gian** với bất kỳ lịch `booked`/`confirmed` nào khác của bệnh nhân sở hữu lịch hẹn đó.
+Trả về danh sách các khung giờ còn trống hợp lệ để gợi ý cho hộp thoại/panel đổi lịch trên giao diện (`RS-FR-013`, `RS-AC-4.5`): chỉ lấy các slot `status = 'available'`, **không có đề xuất danh sách chờ ở trạng thái `pending`**, thuộc **cùng chuyên khoa** với slot hiện tại của lịch hẹn `:id`, khác `slotId` hiện tại, có thời điểm bắt đầu **ở tương lai** so với `clock.now()` theo múi giờ **`Asia/Ho_Chi_Minh` (UTC+7)**, và **không chồng khoảng thời gian** với bất kỳ lịch `booked`/`confirmed` nào khác của bệnh nhân sở hữu lịch hẹn đó.
 
-- Query param tùy chọn: `?date=YYYY-MM-DD` (nếu truyền nhưng sai định dạng `YYYY-MM-DD` ⇒ `400 Ngày lọc không hợp lệ`).
+- Khi `canReschedule === false`, trả `slots: []` kèm `ineligibleReason` theo đúng thứ tự ưu tiên ở §2.
+- Thứ tự sắp xếp `slots`: `ORDER BY s.date ASC, s.start_time ASC, d.name ASC`.
+- Query param tùy chọn: `?date=YYYY-MM-DD` (kiểm tra ngày lịch hợp lệ qua `Date.UTC` round-trip, loại ngày không tồn tại như `2026-02-31`; sai ⇒ `400 Ngày lọc không hợp lệ`).
 
 ### Thành công (`200 OK`)
 
@@ -237,7 +240,8 @@ Trả về danh sách các khung giờ còn trống hợp lệ để gợi ý ch
 Trả về danh sách tóm tắt lượt đổi (`0/1` hoặc `1/1`) và trạng thái có thể đổi (`canReschedule`, `ineligibleReason`) cho các lịch hẹn hiện hành trong một lượt gọi duy nhất, giúp giao diện hiển thị ngay huy hiệu lượt đổi và nút *Đổi lịch* / *Lịch sử đổi* bên cạnh từng lịch hẹn mà **không phải sửa đổi bất kỳ trường nào của `GET /api/my-appointments` (`HT-API-13`) hay `GET /api/appointments` (`HT-API-14`)** (Nguyên tắc I, G5, `spec.md` Assumptions).
 
 - Với `patient`: chỉ trả tóm tắt của các lịch hẹn thuộc chính `req.user.patientId`.
-- Với `staff`: trả tóm tắt của mọi lịch hẹn (hỗ trợ tùy chọn `?date=YYYY-MM-DD` khớp bộ lọc ngày trên màn hình nhân viên; sai định dạng ngày ⇒ `400 Ngày lọc không hợp lệ`).
+- Với `staff`: trả tóm tắt của mọi lịch hẹn.
+- Query param tùy chọn `?date=YYYY-MM-DD` được validate **thống nhất cho cả `patient` và `staff`** (kiểm tra ngày lịch hợp lệ qua `Date.UTC` round-trip; sai ⇒ `400 Ngày lọc không hợp lệ`).
 
 ### Thành công (`200 OK`)
 
