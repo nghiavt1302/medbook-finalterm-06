@@ -29,19 +29,49 @@ docker compose up --build
 ## 1. Kịch bản 1 — Bệnh nhân đổi lịch hợp lệ & Xem lịch sử (`US1` + `US4`)
 
 1. **Tạo một khung giờ Tim mạch cách hiện tại trên 12 giờ** (ví dụ ngày mai `10:00–10:30` cho bác sĩ 1) và một khung giờ Tim mạch đích khác (ngày kia `14:00–14:30` cho bác sĩ 4 — cùng chuyên khoa Tim mạch, khác bác sĩ):
-   - Nhân viên (`X-Demo-User-Id: 2`) gọi `POST /api/slots` hai lần để tạo hai khung giờ `slotA` và `slotB`.
+   - Nhân viên (`X-Demo-User-Id: 2`) gọi `POST /api/slots` hai lần để tạo hai khung giờ `slotA` và `slotB`:
+   ```bash
+   curl -s -X POST http://localhost:4300/api/slots \
+     -H "Content-Type: application/json" -H "X-Demo-User-Id: 2" \
+     -d '{"doctorId":1,"date":"<NGAY_MAI>","startTime":"10:00","endTime":"10:30"}'
+
+   curl -s -X POST http://localhost:4300/api/slots \
+     -H "Content-Type: application/json" -H "X-Demo-User-Id: 2" \
+     -d '{"doctorId":4,"date":"<NGAY_KIA>","startTime":"14:00","endTime":"14:30"}'
+   ```
 2. **Bệnh nhân An đặt lịch vào `slotA`**:
-   - `POST /api/appointments` (`X-Demo-User-Id: 1`), body `{"slotId": <slotA>, "type": "in_person"}` ⇒ nhận `201` với `appointmentId`.
+   ```bash
+   curl -s -X POST http://localhost:4300/api/appointments \
+     -H "Content-Type: application/json" -H "X-Demo-User-Id: 1" \
+     -d '{"slotId":<slotA>,"type":"in_person"}'
+   ```
+   ⇒ nhận `201` với `appointmentId`.
 3. **Xem khung giờ gợi ý đổi lịch**:
-   - `GET /api/appointments/<appointmentId>/reschedule-options` (`X-Demo-User-Id: 1`) ⇒ xác nhận `200`, `canReschedule: true`, `remainingReschedules: 1`, danh sách `slots` chứa `slotB` (cùng chuyên khoa Tim mạch) và không chứa slot của chuyên khoa khác.
+   ```bash
+   curl -s http://localhost:4300/api/appointments/<appointmentId>/reschedule-options \
+     -H "X-Demo-User-Id: 1"
+   ```
+   ⇒ xác nhận `200`, `canReschedule: true`, `remainingReschedules: 1`, danh sách `slots` chứa `slotB` (cùng chuyên khoa Tim mạch) và không chứa slot của chuyên khoa khác.
 4. **Thực hiện đổi lịch sang `slotB` kèm đổi hình thức sang `online` và nhập lý do**:
-   - `POST /api/appointments/<appointmentId>/reschedule` (`X-Demo-User-Id: 1`), body:
-     `{"newSlotId": <slotB>, "type": "online", "reason": "Bận họp sáng mai"}`.
+   ```bash
+   curl -s -X POST http://localhost:4300/api/appointments/<appointmentId>/reschedule \
+     -H "Content-Type: application/json" -H "X-Demo-User-Id: 1" \
+     -d '{"newSlotId":<slotB>,"type":"online","reason":"Bận họp sáng mai"}'
+   ```
    - **Kết quả kỳ vọng (`RS-AC-1.1`, `RS-AC-2.6`)**:
      - HTTP `200`, `data.id === <appointmentId>` (giữ nguyên mã lịch hẹn), `data.slotId === <slotB>`, `data.status === "booked"`, `data.type === "online"`, `data.rescheduleCount === 1`, `data.remainingReschedules === 0`.
      - `slotA` quay về `available` (xác nhận qua `GET /api/slots/available`), `slotB` chuyển sang `booked`.
 5. **Xem lịch sử đổi lịch & kiểm tra quyền sở hữu (`RS-AC-4.1`, `RS-AC-4.3`)**:
-   - Với An (`X-Demo-User-Id: 1`) hoặc nhân viên Mai (`X-Demo-User-Id: 2`): `GET /api/appointments/<appointmentId>/reschedule-history` ⇒ HTTP `200`, `items.length === 1`, ghi đầy đủ `oldSlot` (`slotA`), `newSlot` (`slotB`), `oldStatus: "booked"`, `newStatus: "booked"`, `oldType: "in_person"`, `newType: "online"`, `performedBy.role: "patient"`, `reason: "Bận họp sáng mai"`.
+   ```bash
+   # Chủ sở hữu (An) hoặc nhân viên (Mai) → 200
+   curl -s http://localhost:4300/api/appointments/<appointmentId>/reschedule-history \
+     -H "X-Demo-User-Id: 1"
+
+   # Bệnh nhân khác (Linh) → 403 {"error":"Không đủ quyền"}
+   curl -s -i http://localhost:4300/api/appointments/<appointmentId>/reschedule-history \
+     -H "X-Demo-User-Id: 3"
+   ```
+   - Với An (`X-Demo-User-Id: 1`) hoặc nhân viên Mai (`X-Demo-User-Id: 2`): HTTP `200`, `items.length === 1`, ghi đầy đủ `oldSlot` (`slotA`), `newSlot` (`slotB`), `oldStatus: "booked"`, `newStatus: "booked"`, `oldType: "in_person"`, `newType: "online"`, `performedBy.role: "patient"`, `reason: "Bận họp sáng mai"`.
    - Với bệnh nhân Linh (`X-Demo-User-Id: 3`): gọi cùng endpoint (hoặc gọi `POST .../reschedule`) ⇒ HTTP **`403`** `{"error": "Không đủ quyền"}`.
 
 ---
@@ -50,10 +80,19 @@ docker compose up --build
 
 1. Bệnh nhân Linh đặt một khung giờ hợp lệ (`> 12 giờ` tới); nhân viên Mai xác nhận lịch hẹn đó qua `POST /api/appointments/<id>/confirm` (`status` thành `"confirmed"`).
 2. **Nhân viên Mai đổi lịch hộ Linh** sang một khung giờ trống khác cùng chuyên khoa:
-   - `POST /api/appointments/<id>/reschedule` (`X-Demo-User-Id: 2`), body `{"newSlotId": <slotNew>, "reason": "Bệnh nhân gọi điện xin dời giờ"}`.
+   ```bash
+   curl -s -X POST http://localhost:4300/api/appointments/<id>/reschedule \
+     -H "Content-Type: application/json" -H "X-Demo-User-Id: 2" \
+     -d '{"newSlotId":<slotNew>,"reason":"Bệnh nhân gọi điện xin dời giờ"}'
+   ```
    - **Kết quả kỳ vọng (`RS-AC-1.7`, `RS-AC-1.9`)**: HTTP `200`, `data.status === "booked"` (quay về chờ xác nhận lại), `data.rescheduleCount === 1`, bản ghi lịch sử lưu `oldStatus: "confirmed"`, `newStatus: "booked"`, `performedBy.role: "staff"`.
 3. **Thử đổi lần thứ 2** (bởi Linh hoặc bởi Mai):
-   - `POST /api/appointments/<id>/reschedule` sang một khung giờ trống khác ⇒ HTTP **`409`** `{"error": "Lịch hẹn đã hết lượt đổi"}` (`RS-AC-2.1`); dữ liệu slot và lịch sử không thay đổi (`RS-AC-4.2`).
+   ```bash
+   curl -s -i -X POST http://localhost:4300/api/appointments/<id>/reschedule \
+     -H "Content-Type: application/json" -H "X-Demo-User-Id: 3" \
+     -d '{"newSlotId":<slotAnother>}'
+   ```
+   ⇒ HTTP **`409`** `{"error": "Lịch hẹn đã hết lượt đổi"}` (`RS-AC-2.1`); dữ liệu slot và lịch sử không thay đổi (`RS-AC-4.2`).
 
 ---
 

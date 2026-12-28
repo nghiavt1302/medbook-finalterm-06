@@ -6,11 +6,12 @@
 
 ## Quy ước chung
 
-- **Xác thực**: Yêu cầu header `X-Demo-User-Id: <mã người dùng>` (`demoAuth`), giữ nguyên cơ chế xác thực demo hiện có (`401` nếu thiếu/sai/không tồn tại tài khoản demo).
+- **Xác thực**: Yêu cầu header `X-Demo-User-Id: <mã người dùng>` (`demoAuth`), giữ nguyên cơ chế xác thực demo hiện có (`401`: `Thiếu tài khoản demo` · `Tài khoản demo không hợp lệ` · `Không tìm thấy tài khoản demo`, theo `05-api.md`).
 - **Phân quyền sở hữu**: Mọi kiểm tra quyền sở hữu dữ liệu (`patient` chỉ thao tác/xem trên lịch hẹn của chính mình; `staff` thao tác/xem trên mọi lịch hẹn) nằm ở **tầng service** (`rescheduleService`), trả `403 { "error": "Không đủ quyền" }` khi vi phạm (Nguyên tắc III, G3).
 - **Định dạng phản hồi**:
   - Thành công: `{ "data": ... }` (`200 OK`).
   - Lỗi: `{ "error": "<thông báo tiếng Việt ngắn gọn>" }` — **không bao giờ** lộ câu lệnh SQL, tên bảng, tên ràng buộc hay stack trace (`RS-BR-14`, `HT-GAP-06`).
+  - *Lưu ý kỹ thuật*: `express.json()` được gắn toàn cục ở `server.js`, nên riêng lỗi JSON sai cú pháp vẫn đi qua error handler toàn cục (giữ nguyên để không sửa hợp đồng 16 endpoint cũ).
 - **Múi giờ chuẩn**: Mọi phép kiểm tra cutoff `12 giờ`, chặn khung giờ đích quá khứ, lọc khung giờ gợi ý từ tương lai và định dạng thời điểm đổi `rescheduledAt` (`YYYY-MM-DD HH:MM`) đều tính theo múi giờ **`Asia/Ho_Chi_Minh` (UTC+7)** (`RS-BR-08`).
 
 ---
@@ -94,7 +95,7 @@ Trả về đối tượng lịch hẹn đã cập nhật (giữ nguyên `id`, `
 | `400` | `newSlotId` trùng đúng `slotId` hiện tại của lịch hẹn | `Khung giờ mới phải khác khung giờ hiện tại` | `RS-AC-1.3`, `RS-BR-03` |
 | `400` | `type` được gửi nhưng khác `"in_person"` và `"online"` | `Hình thức khám không hợp lệ` | `RS-AC-1.8`, `RS-BR-09` |
 | `400` | `reason` không phải chuỗi hoặc dài quá 500 ký tự | `Lý do đổi lịch không hợp lệ` | `RS-AC-1.8`, `RS-BR-14` |
-| `401` | Thiếu hoặc sai `X-Demo-User-Id` | *(thông báo chuẩn của `demoAuth`)* | `HT-BR-02` |
+| `401` | Thiếu / sai / không tìm thấy `X-Demo-User-Id` | `Thiếu tài khoản demo` · `Tài khoản demo không hợp lệ` · `Không tìm thấy tài khoản demo` | `HT-BR-02` |
 | `403` | Vai trò `patient` gọi trên lịch hẹn của bệnh nhân khác | `Không đủ quyền` | `RS-AC-1.4`, `RS-BR-01`, `G3` |
 | `404` | Không tìm thấy lịch hẹn `:id` | `Không tìm thấy lịch hẹn` | `RS-BR-01` |
 | `404` | Không tìm thấy khung giờ đích `newSlotId` | `Không tìm thấy khung giờ` | `RS-AC-1.2`, `RS-BR-03` |
@@ -172,9 +173,10 @@ Xem lịch sử đổi lịch và thông tin số lượt đổi đã dùng/còn
 | HTTP | Khi nào | Thông báo (`error`) | Truy vết |
 | :---: | --- | --- | --- |
 | `400` | `:id` không phải số nguyên dương | `Mã lịch hẹn không hợp lệ` | `RS-BR-14` |
-| `401` | Thiếu hoặc sai `X-Demo-User-Id` | *(thông báo chuẩn của `demoAuth`)* | `HT-BR-02` |
+| `401` | Thiếu / sai / không tìm thấy `X-Demo-User-Id` | `Thiếu tài khoản demo` · `Tài khoản demo không hợp lệ` · `Không tìm thấy tài khoản demo` | `HT-BR-02` |
 | `403` | Vai trò `patient` gọi trên lịch hẹn của bệnh nhân khác | `Không đủ quyền` | `RS-AC-4.3`, `RS-BR-12`, `G3` |
 | `404` | Không tìm thấy lịch hẹn `:id` | `Không tìm thấy lịch hẹn` | `RS-BR-12` |
+| `500` | Lỗi hệ thống bất ngờ ngoài dự kiến | `Lỗi máy chủ, vui lòng thử lại sau` | `RS-BR-14` |
 
 ---
 
@@ -223,9 +225,10 @@ Trả về danh sách các khung giờ còn trống hợp lệ để gợi ý ch
 | HTTP | Khi nào | Thông báo (`error`) | Truy vết |
 | :---: | --- | --- | --- |
 | `400` | `:id` không phải số nguyên dương, hoặc `date` sai định dạng `YYYY-MM-DD` | `Mã lịch hẹn không hợp lệ` / `Ngày lọc không hợp lệ` | `RS-BR-14` |
-| `401` | Thiếu hoặc sai `X-Demo-User-Id` | *(thông báo chuẩn của `demoAuth`)* | `HT-BR-02` |
+| `401` | Thiếu / sai / không tìm thấy `X-Demo-User-Id` | `Thiếu tài khoản demo` · `Tài khoản demo không hợp lệ` · `Không tìm thấy tài khoản demo` | `HT-BR-02` |
 | `403` | Vai trò `patient` gọi trên lịch hẹn của bệnh nhân khác | `Không đủ quyền` | `RS-BR-01`, `G3` |
 | `404` | Không tìm thấy lịch hẹn `:id` | `Không tìm thấy lịch hẹn` | `RS-BR-01` |
+| `500` | Lỗi hệ thống bất ngờ ngoài dự kiến | `Lỗi máy chủ, vui lòng thử lại sau` | `RS-BR-14` |
 
 ---
 
@@ -260,6 +263,14 @@ Trả về danh sách tóm tắt lượt đổi (`0/1` hoặc `1/1`) và trạng
   ]
 }
 ```
+
+### Bảng mã lỗi
+
+| HTTP | Khi nào | Thông báo (`error`) | Truy vết |
+| :---: | --- | --- | --- |
+| `400` | `date` (với `staff`) sai định dạng `YYYY-MM-DD` | `Ngày lọc không hợp lệ` | `RS-BR-14` |
+| `401` | Thiếu / sai / không tìm thấy `X-Demo-User-Id` | `Thiếu tài khoản demo` · `Tài khoản demo không hợp lệ` · `Không tìm thấy tài khoản demo` | `HT-BR-02` |
+| `500` | Lỗi hệ thống bất ngờ ngoài dự kiến | `Lỗi máy chủ, vui lòng thử lại sau` | `RS-BR-14` |
 
 ---
 
