@@ -101,10 +101,10 @@ Trả về đối tượng lịch hẹn đã cập nhật (giữ nguyên `id`, `
 | `404` | Không tìm thấy khung giờ đích `newSlotId` | `Không tìm thấy khung giờ` | `RS-AC-1.2`, `RS-BR-03` |
 | `409` | Lịch hẹn đang ở trạng thái `cancelled` | `Không thể đổi lịch hẹn đã hủy` | `RS-AC-1.5`, `RS-BR-02` |
 | `409` | Lịch hẹn đã đổi đủ giới hạn 1 lần (`reschedule_count >= 1`) | `Lịch hẹn đã hết lượt đổi` | `RS-AC-2.1`, `RS-AC-2.2`, `RS-BR-04` |
-| `409` | Giờ bắt đầu của khung giờ cũ còn dưới 12 giờ (theo `UTC+7`) | `Chỉ được đổi lịch trước giờ khám ít nhất 12 giờ` | `RS-AC-2.3`, `RS-BR-08` |
+| `409` | Giờ bắt đầu của khung giờ cũ còn dưới 12 giờ (`oldSlotStart - now < 12 giờ`, tính đến giây/mili-giây theo `UTC+7`) | `Chỉ được đổi lịch trước giờ khám ít nhất 12 giờ` | `RS-AC-2.3`, `RS-BR-08` |
 | `409` | Khung giờ đích thuộc chuyên khoa khác với khung giờ hiện tại | `Chỉ được đổi sang khung giờ trong cùng chuyên khoa` | `RS-AC-2.6`, `RS-BR-07` |
-| `409` | Khung giờ đích có giờ bắt đầu `<= hiện tại` (theo `UTC+7`) | `Không thể đổi sang khung giờ đã qua` | `RS-AC-2.4`, `RS-BR-08` |
-| `409` | Khung giờ đích không còn ở trạng thái `available` | `Khung giờ đã được đặt` | `RS-AC-1.2`, `RS-AC-1.6`, `RS-BR-03` |
+| `409` | Khung giờ đích có giờ bắt đầu `<= hiện tại` (`newSlotStart <= now`, tính đến giây/mili-giây theo `UTC+7`) | `Không thể đổi sang khung giờ đã qua` | `RS-AC-2.4`, `RS-BR-08` |
+| `409` | Khung giờ đích không còn ở trạng thái `available` (đã có lịch đặt hoặc bị nhân viên chặn giờ) | `Khung giờ không còn trống` | `RS-AC-1.2`, `RS-AC-1.6`, `RS-BR-03` |
 | `409` | Khung giờ đích chồng khoảng thời gian với lịch hoạt động khác của cùng bệnh nhân | `Khung giờ mới trùng thời gian với lịch hẹn khác` | `RS-AC-2.5`, `RS-BR-06` |
 | `500` | Lỗi hệ thống bất ngờ ngoài dự kiến | `Lỗi máy chủ, vui lòng thử lại sau` | `RS-BR-14` |
 

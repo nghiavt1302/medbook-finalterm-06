@@ -130,11 +130,11 @@ stateDiagram-v2
 2. **`BEGIN`** trên dedicated client (`getClient()`).
 3. **Khóa lịch hẹn**: đọc `appointments` theo `appointmentId` với `FOR UPDATE`. Không có ⇒ `404`; `patient` không phải chủ sở hữu ⇒ `403`; `status === 'cancelled'` ⇒ `409`; `reschedule_count >= 1` ⇒ `409`; `newSlotId === slot_id` ⇒ `400`.
 4. **Khóa đồng thời 2 khung giờ**: đọc `slots s JOIN doctors d` với `WHERE s.id IN (oldSlotId, newSlotId) ORDER BY s.id ASC FOR UPDATE OF s`. Thiếu `newSlot` ⇒ `404`.
-5. **Kiểm tra thời gian & chuyên khoa theo `clock.now()` (`UTC+7`)**:
-   - `oldSlotStart - now < 12 giờ` ⇒ `409`.
+5. **Kiểm tra thời gian & chuyên khoa theo `clock.now()` (`UTC+7`, so sánh chính xác đến giây/mili-giây)**:
+   - `oldSlotStart - now < 12 giờ` ⇒ `409` (`>= 12 giờ` được phép).
    - `newSlot.specializationId !== oldSlot.specializationId` ⇒ `409`.
-   - `newSlotStart <= now` ⇒ `409`.
-   - `newSlot.status !== 'available'` ⇒ `409`.
+   - `newSlotStart <= now` ⇒ `409` (`> now` được phép).
+   - `newSlot.status !== 'available'` ⇒ `409` (*"Khung giờ không còn trống"*).
 6. **Kiểm tra chồng khoảng giờ**: tìm lịch `booked`/`confirmed` khác (`a.id <> appointmentId`) của cùng `patient_id` trong cùng `newSlot.date` thỏa `newSlot.startTime < s.end_time AND newSlot.endTime > s.start_time`. Có ⇒ `409`.
 7. **Ghi nguyên tử**:
    - Giải phóng slot cũ: `slots(oldSlotId).status = 'available'`.
