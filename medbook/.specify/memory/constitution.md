@@ -1,6 +1,15 @@
 <!--
 Sync Impact Report
 ==================
+Version change: 1.1.0 → 1.2.0 (MINOR — bổ sung Nguyên tắc IX, giữ nguyên Nguyên tắc I–VIII và Governance)
+Added sections: "### IX. Không chỉnh sửa đặc tả của các tính năng trước đây" (trong Core Principles)
+Modified principles: none. Removed sections: none.
+Templates requiring updates: none (các template đọc constitution tại runtime; giữ nguyên phần Governance theo yêu cầu người dùng)
+Follow-up TODOs: none.
+
+--- Báo cáo v1.1.0 (giữ nguyên để truy vết) ---
+Sync Impact Report
+==================
 Version change: 1.0.0 → 1.1.0 (MINOR — thêm mục mới, không đổi nguyên tắc I–VIII)
 Added sections: "Governance cho mã do AI sinh" (3 hard gate + 5 mục kiểm bắt buộc trước khi merge)
 Source: quy trình review Human-AI (HARD GATE 1–3),
@@ -126,6 +135,15 @@ lúc).
 bảo vệ một phần — "kiểm thử cũ vẫn xanh" là một bảo đảm yếu nếu không chủ động lấp khoảng trống
 này ở phần việc mới. Nguồn: `NT-08`, `09-truy-vet.md`.
 
+### IX. Không chỉnh sửa đặc tả của các tính năng trước đây
+Toàn bộ các thư mục `specs/<id-cũ>-*` đã hoàn thành trước tính năng hiện tại (VD:
+`specs/001-waitlist-management/`) PHẢI được giữ nguyên ở chế độ chỉ đọc (Read-Only 100%). Mọi
+hành vi mới hoặc mở rộng liên tính năng chỉ được đặc tả trong thư mục `specs/` của tính năng
+đang làm và tham chiếu một chiều tới mã yêu cầu cũ.
+
+*Lý do:* bảo toàn dấu vết yêu cầu và thiết kế đã nghiệm thu của các tính năng trước, tránh làm
+lệch phạm vi hoặc gây đứt gãy truy vết giữa các tính năng.
+
 ## Ràng buộc kỹ thuật bổ sung
 
 Ngăn xếp cố định: Node.js 20, Express 4, PostgreSQL 16, giao diện HTML/CSS/JavaScript thuần (ES
@@ -198,4 +216,4 @@ thuộc cần rà soát lại. Không sửa trực tiếp file này bằng tay n
 PHẢI đối chiếu kết quả với tám nguyên tắc ở trên (Constitution Check). Mọi sai lệch phải được ghi
 lại kèm lý do trong tài liệu thiết kế của tính năng đó, không được âm thầm bỏ qua.
 
-**Version**: 1.1.0 | **Ratified**: 2026-10-09 | **Last Amended**: 2026-10-09
+**Version**: 1.2.0 | **Ratified**: 2026-10-09 | **Last Amended**: 2026-12-30
